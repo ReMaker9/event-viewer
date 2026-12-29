@@ -4,8 +4,12 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-if "--version" in sys.argv:
-    print("Event Viewer 1.0.0")
+if sys.argv[1:] == ["--version"]:
+    from mcp_server import VERSION
+    print("Event Viewer", VERSION)
+elif sys.argv[1:] == ["--mcp"]:
+    from mcp_server import main
+    main()
 else:
     from application import Application
     sys.exit(Application().run(sys.argv))

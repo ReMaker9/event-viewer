@@ -6,7 +6,7 @@ Im DEB befindet sich der MIT-Text in `/usr/share/doc/event-viewer/copyright`. Da
 
 ## Anzeige auf dem Desktop
 
-Event Viewer lädt die Symbole auf dem Rechner aus dem installierten GTK-Symbolthema. Die Bildschirmaufnahme `ereignisanzeige.png` im Repository zeigt die Anwendung mit Beispieldaten. Die folgenden Bildbestandteile sind von der Projektlizenz ausgenommen. GTK hat die Symbole für die Anzeige skaliert und symbolische Grafiken teilweise eingefärbt.
+Event Viewer lädt die Symbole auf dem Rechner aus dem installierten GTK-Symbolthema. Die Bildschirmaufnahmen `ereignisanzeige.png` und `mcp.png` im Repository zeigen die Anwendung mit Beispieldaten. Die folgenden Bildbestandteile sind von der Projektlizenz ausgenommen. GTK hat die Symbole für die Anzeige skaliert und symbolische Grafiken teilweise eingefärbt.
 
 | Bestandteil | Quelle und Urheber | Lizenz |
 | --- | --- | --- |
@@ -15,6 +15,10 @@ Event Viewer lädt die Symbole auf dem Rechner aus dem installierten GTK-Symbolt
 | Weitere symbolische Icons aus Adwaita 50.0 | © 2002–2014 GNOME Project · [Adwaita](https://github.com/GNOME/adwaita-icon-theme/tree/50.0) | [CC BY-SA 3.0 US](https://creativecommons.org/licenses/by-sa/3.0/us/) oder LGPLv3. Für einzelne Symbole wie pan-down-symbolic nennt der Paketvermerk [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) und Jakub Steiner als möglichen Urheber. |
 
 Die Namen und Zeichen der Programme und Distributionen dienen der Zuordnung der Protokollquellen. Das Projekt ist unabhängig. Es werden keine Markenrechte eingeräumt.
+
+## MCP
+
+Die Implementierung in `mcp_server.py` verwendet die Python-Standardbibliothek und das vorhandene Lesemodul. Sie orientiert sich am [MCP-Protokoll](https://modelcontextprotocol.io/specification/2025-11-25/server/tools). Das Paket enthält weder ein fremdes MCP-SDK noch einen MCP-Client.
 
 ## Systemkomponenten
 

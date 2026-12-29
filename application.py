@@ -11,6 +11,7 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 import logs
+import mcp_server
 from widgets import (EventTable, Histogram, NAMES, badge, box, button, css, icon,
                      label)
 
@@ -99,7 +100,66 @@ class Window(Gtk.ApplicationWindow):
         logo.set_pixel_size(26)
         bar.pack_start(logo)
         bar.pack_start(label("Ereignisanzeige", "brand"))
+        self.mcp_menu = Gtk.MenuButton(valign=Gtk.Align.CENTER, tooltip_text="MCP-Einstellungen")
+        pop = Gtk.Popover()
+        content = box(True, spacing=12, style="mcp-panel")
+        content.set_size_request(360, -1)
+        content.append(label("MCP-Schnittstelle", "headline"))
+        hint = label("Ein lokaler MCP-Client kann System- und App-Protokolle lesen. "
+                     "Abfrageergebnisse können persönliche Daten enthalten und an ein KI-Modell gelangen.", "muted")
+        hint.set_wrap(True)
+        hint.set_max_width_chars(43)
+        content.append(hint)
+        self.mcp_enabled = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.mcp_raw = Gtk.Switch(valign=Gtk.Align.CENTER)
+        for text, switch in (("Lesezugriff erlauben", self.mcp_enabled),
+                             ("Rohdaten zusätzlich freigeben", self.mcp_raw)):
+            row = box(spacing=16)
+            row.append(label(text, expand=True))
+            switch.set_tooltip_text(text)
+            switch.connect("notify::active", self.mcp_changed)
+            row.append(switch)
+            content.append(row)
+        content.append(Gtk.Separator())
+        content.append(label("Startbefehl für den Client · stdio", "small"))
+        command = label("/usr/bin/event-viewer --mcp", "mcp-command")
+        command.set_selectable(True)
+        content.append(command)
+        note = label("Der Client startet den Server bei Bedarf. Der Schalter gilt für alle "
+                     "Clients dieses Benutzerkontos, auch bei geschlossenem Fenster.", "small")
+        note.set_wrap(True)
+        note.set_max_width_chars(46)
+        content.append(note)
+        pop.set_child(content)
+        pop.connect("show", lambda *_: self.sync_mcp())
+        self.mcp_menu.set_popover(pop)
+        self.sync_mcp()
+        bar.pack_end(self.mcp_menu)
         return bar
+
+    def sync_mcp(self):
+        self.syncing_mcp = True
+        mode = mcp_server.access()
+        self.mcp_enabled.set_active(bool(mode))
+        self.mcp_raw.set_active(mode == 2)
+        self.mcp_raw.set_sensitive(bool(mode))
+        self.mcp_menu.set_label(("MCP aus", "MCP an", "MCP + Rohdaten")[mode])
+        (self.mcp_menu.add_css_class if mode else self.mcp_menu.remove_css_class)("mcp-on")
+        self.syncing_mcp = False
+
+    def mcp_changed(self, *_):
+        if self.syncing_mcp:
+            return
+        mode = 1 + int(self.mcp_raw.get_active()) if self.mcp_enabled.get_active() else 0
+        try:
+            mcp_server.set_access(mode)
+            if mcp_server.access() != mode:
+                raise OSError("Die Änderung konnte nicht überprüft werden.")
+        except OSError as exc:
+            self.error(f"MCP-Einstellung konnte nicht gespeichert werden. {exc}")
+        for window in self.get_application().get_windows():
+            if isinstance(window, Window):
+                window.sync_mcp()
 
     def sidebar(self):
         side = box(True, style="sidebar")

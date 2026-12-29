@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 
 @unittest.skipUnless(os.environ.get("EVENT_VIEWER_TEST_GUI") == "1", "opt-in GTK integration test")
@@ -14,6 +15,10 @@ class WindowTests(unittest.TestCase):
         app = Application()
         app.register(None)
         with tempfile.TemporaryDirectory() as tmp:
+            import mcp_server
+            profile = patch.dict(os.environ, XDG_CONFIG_HOME=tmp)
+            profile.start()
+            self.addCleanup(profile.stop)
             file = Path(tmp)/"test.log"
             file.write_text("2025-01-01 10:11:12 host vlc[2]: error: sound\n"
                             "2025-01-01 10:10:01 host firefox[3]: warning: example\n")
@@ -29,6 +34,15 @@ class WindowTests(unittest.TestCase):
                     time.sleep(.002)
                     self.assertLess(time.monotonic(), deadline)
             spin()
+            self.assertFalse(window.mcp_enabled.get_active())
+            self.assertFalse(window.mcp_raw.get_sensitive())
+            window.mcp_enabled.set_active(True)
+            self.assertEqual(mcp_server.access(), 1)
+            window.mcp_raw.set_active(True)
+            self.assertEqual(mcp_server.access(), 2)
+            window.mcp_enabled.set_active(False)
+            self.assertFalse(window.mcp_raw.get_active())
+            self.assertEqual(mcp_server.access(), 0)
             self.assertEqual(len(window.table.rows), 2)
             self.assertEqual(window.current.source, "vlc")
             window.sort(1)

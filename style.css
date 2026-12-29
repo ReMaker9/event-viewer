@@ -66,3 +66,7 @@ button.copy { color: #ced4dc; font-size: 13px; padding: 5px; }
 .footer { background: #2a2f35; border-top: 1px solid #40464d; min-height: 31px; font-size: 12.5px; color: #b8c2ce; padding: 0 20px; }
 .connected { color: #79e1b1; }
 selection { color: #fff; background: #32644f; }
+headerbar menubutton > button { padding: 3px 11px; font-size: 13px; }
+headerbar menubutton.mcp-on > button { background: #25483e; border-color: #49866c; color: #79e1b1; }
+.mcp-panel { padding: 13px; }
+.mcp-command { background: #191c20; border-radius: 6px; padding: 9px; font-family: monospace; color: #79e1b1; }

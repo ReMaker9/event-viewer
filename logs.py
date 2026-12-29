@@ -104,14 +104,16 @@ def journal_event(record, raw):
                  clean(record.get("_PID") or record.get("SYSLOG_PID")), clean(record.get("_HOSTNAME")) or HOST)
 
 
-def journal(since, path=None, cursor=None):
-    args = ["journalctl", "--no-pager", "--quiet", "--output=json"]
+def journal(since, path=None, cursor=None, until=None):
+    args = ["/usr/bin/journalctl", "--no-pager", "--quiet", "--output=json"]
     if not cursor:
         args.extend(("--reverse", "--lines=" + str(MAX_EVENTS + 1)))
     if cursor:
         args.append("--after-cursor=" + cursor)
     elif since:
         args.append("--since=@" + str(int(since)))
+    if until is not None:
+        args.append(f"--until=@{until:.6f}")
     if path:
         if not path.is_file():
             raise OSError("Keine reguläre Journaldatei")
@@ -183,11 +185,12 @@ def parse_line(line, fallback, default, group=None):
     return Event(stamp, severity(line), source, msg, group or category(source), line, pid or "", host or HOST)
 
 
-def read_text(path, source=None, group=None):
+def read_text(path, source=None, group=None, *, nofollow=False):
     """Read regular files only, including gzip with a bounded expansion."""
     if not stat.S_ISREG(path.stat().st_mode):
         raise ValueError("Keine reguläre Protokolldatei")
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY
+    fd = os.open(path, flags | os.O_NOFOLLOW if nofollow else flags)
     with os.fdopen(fd, "rb") as f:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -240,18 +243,19 @@ class Reader:
         self.cursor = self.key = None
         self.journal_notes = []
 
-    def load(self, seconds, file=None, refresh=False):
-        since = time.time() - seconds if seconds else 0
+    def load(self, seconds, file=None, refresh=False, *, until=None):
+        end = time.time() if until is None else until
+        since = end - seconds if seconds else 0
         notes = []
         paths = []
         events = []
         if not file or file.suffix in (".journal", ".journal~"):
-            key = (seconds, file)
+            key = (seconds, file, until)
             cursor = self.cursor if self.key == key and not refresh else None
             try:
-                new, latest, warnings = journal(since, file, cursor)
+                new, latest, warnings = journal(since, file, cursor, until)
                 if cursor and warnings:
-                    new, latest, warnings = journal(since, file)
+                    new, latest, warnings = journal(since, file, until=until)
                     cursor = None
                 if not cursor:
                     self.snapshot = []
@@ -279,7 +283,7 @@ class Reader:
                 if key in self.cache and not refresh:
                     result = self.cache[key]
                 else:
-                    result = read_text(path, source, group)
+                    result = read_text(path, source, group, nofollow=file is None)
                 current[key] = result
                 rows, limited = result
                 events.extend(r for r in rows if r.timestamp >= since)
@@ -289,6 +293,8 @@ class Reader:
                 if file or not isinstance(exc, FileNotFoundError):
                     notes.append(f"{path.name} · {exc}")
         self.cache = current
+        if until is not None:
+            events = [r for r in events if r.timestamp <= until]
         events.sort(key=lambda r: r.timestamp, reverse=True)
         return events, notes
 

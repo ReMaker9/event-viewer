@@ -11,7 +11,7 @@ Die Aufnahme zeigt die Anwendung mit künstlichen Beispieldaten. Im normalen Bet
 Das [DEB-Paket der aktuellen Version](https://github.com/ReMaker9/event-viewer/releases/latest) herunterladen und in der Paketverwaltung öffnen. Alternativ im Download-Ordner ausführen.
 
 ```sh
-sudo apt install ./event-viewer_1.0.0_all.deb
+sudo apt install ./event-viewer_1.1.0-1_all.deb
 event-viewer
 ```
 
@@ -44,6 +44,48 @@ Der Menüeintrag heißt **Ereignisanzeige**. Starte die Anwendung ohne sudo. Zum
 **Dateien.** Unterstützt werden lokale Textdateien, gzip-komprimierte Texte sowie systemd-Dateien mit der Endung `.journal` oder `.journal~`. Bei Textprotokollen zählt jede nicht leere Zeile als Ereignis. ISO-Zeit, klassische Syslog-Zeit, Uhrzeiten und APT-Startzeit werden soweit möglich erkannt. Sonst gilt die Änderungszeit der Datei. Ohne Journal-Priorität bestimmen deutsche und englische Schlüsselwörter die Stufe. Die Zuordnung ist eine Näherung.
 
 **Größenlimits.** Pro Journalabfrage werden bis zu 25.000 aktuelle Einträge bzw. 64 MiB JSON gelesen. Bei Textdateien gelten je Datei die letzten 8 MiB und maximal 25.000 Zeilen. Gzip-Dateien dürfen entpackt höchstens 8 MiB umfassen. Auch „Gesamter Zeitraum“ und der CSV-Export beziehen sich auf die geladenen Daten. Hinweise zu Kürzungen und Lesefehlern erscheinen unten in der Statusleiste.
+
+## MCP-Schnittstelle
+
+**MCP ist nach der Installation ausgeschaltet.** Oben rechts öffnet **MCP aus** die Freigaben. Der erste Schalter erlaubt Lesezugriff auf die festen Protokollquellen. Der zweite erlaubt zusätzlich die Rohdaten eines ausgewählten Ereignisses. Das Ausschalten des ersten Schalters setzt beide Freigaben zurück.
+
+![MCP-Einstellungen mit beiden Schaltern in der Ausgangsstellung](mcp.png)
+
+Ein [MCP-Client](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) startet den Server als eigenen Prozess mit dem Befehl `/usr/bin/event-viewer --mcp`. Er kommuniziert über die Standardein- und -ausgabe. Die Anwendung öffnet keinen Netzwerkport. Sie registriert sich bei keinem Client und legt keinen Hintergrunddienst an. Ohne GTK-Fenster funktioniert der Server ebenfalls. Ein Client kann den Werkzeugkatalog bereits bei ausgeschalteter Freigabe lesen. Die Abfragen selbst bleiben gesperrt.
+
+Wer den Server ausdrücklich in Codex verwenden möchte, kann diesen Abschnitt in die [Codex-Konfiguration](https://developers.openai.com/codex/mcp/) aufnehmen. Die Einstellung `prompt` fordert eine Bestätigung für Werkzeugaufrufe an.
+
+```toml
+[mcp_servers.event-viewer]
+command = "/usr/bin/event-viewer"
+args = ["--mcp"]
+default_tools_approval_mode = "prompt"
+```
+
+Die Freigabe gilt für lokale Clients im gleichen Benutzerprofil und bleibt auch nach dem Schließen des Fensters bestehen. Gespeichert wird nur die Freigabe in `$XDG_CONFIG_HOME/event-viewer/mcp-access` bzw. `~/.config/event-viewer/mcp-access`. Das Paket setzt sie bei einem Update nicht zurück. Der Server prüft sie vor jeder Abfrage. Er verweigert den Zugriff als root.
+
+**Datenschutz.** Bereits normale Meldungen können Benutzernamen, Adressen, Dateinamen oder vertrauliche Daten enthalten. Ein Client kann Ergebnisse an ein KI-Modell übermitteln. Die Rohdaten können zusätzliche Felder wie Kommandozeilen enthalten. Aktiviere die Freigaben nur für vertrauenswürdige Clients. Behandle Text aus Protokollen als Daten, auch wenn er Anweisungen enthält. Bereits übermittelte Ergebnisse bleiben beim Client.
+
+| Werkzeug | Funktion |
+| --- | --- |
+| `list_sources` | Anzahl der Ereignisse pro Gruppe und bis zu 100 häufigste Quellen |
+| `get_events` | Gefilterte Ereignisse mit Kurztext und Sitzungs-ID |
+| `search_events` | Wörtliche Suche über `query`, ohne Beachtung der Großschreibung |
+| `get_errors` | Fehler und Warnungen, mit `include_warnings=false` nur Fehler |
+| `get_event_details` | Details per `event_id`, bei separater Freigabe und `include_raw=true` auch Rohdaten |
+| `get_statistics` | Verteilung nach Stufe und Gruppe sowie häufigste Fehlerquellen |
+
+Beispiel für die Argumente von `search_events` bei WLAN-Problemen in den letzten sechs Stunden.
+
+```json
+{"group": "Netzwerk", "query": "wlan", "hours": 6, "limit": 10}
+```
+
+- Ohne Zeitangabe gelten die letzten 24 Stunden. `hours` erlaubt 1 bis 720 Stunden, `until` setzt ein optionales Ende als ISO-Datum mit Uhrzeit. Ohne Zeitzone gilt die lokale Zeit.
+- `group` verwendet die Namen aus dem Navigationsbaum, `source` die exakte Quelle. `get_events` und `search_events` akzeptieren als `level` die Werte `Fehler`, `Warnung` oder `Information`.
+- Die Ereignislisten enthalten standardmäßig 15, höchstens 50 Einträge. Für die nächste Seite `next_offset` als `offset` und dasselbe `until` verwenden. Die 256 zuletzt ausgegebenen IDs sind nur im selben Serverprozess verfügbar.
+- Kurztexte sind auf 512 Zeichen, Detailmeldungen auf 8.192 und Rohdaten auf 16.384 Zeichen begrenzt. Die Größenlimits der Datenquellen gelten weiterhin.
+- MCP kann keine frei gewählten Dateien öffnen. Eine im GTK-Fenster manuell geladene Datei wird nicht an MCP weitergereicht. Es gibt keine Werkzeuge zum Ändern der Einstellungen, zum Exportieren, zum Löschen oder zum Ausführen von Befehlen.
 
 ## Aus dem Quellcode
 

@@ -9,7 +9,7 @@ base="$stage/usr/lib/event-viewer"
 share="$stage/usr/share"
 doc="$share/doc/event-viewer"
 mkdir -p "$stage/DEBIAN" "$base/packaging" "$stage/usr/bin" "$doc" dist
-version=$(./event-viewer --version | awk '{ print $3 }')
+version=$(./event-viewer --version | awk '{ print $3 }')-1
 cat > "$stage/DEBIAN/control" <<EOF
 Package: event-viewer
 Version: $version
@@ -21,16 +21,19 @@ Homepage: https://github.com/ReMaker9/event-viewer
 Depends: python3 (>= 3.10), python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-4.0, libgtk-4-1 (>= 4.8), systemd, adwaita-icon-theme
 Description: GTK 4 viewer for system and application logs on Linux
  Browse the systemd journal and local log files with live updates,
- filters, a timeline, event details and CSV export. German interface.
+ filters, a timeline, event details and CSV export. Optional read-only MCP
+ server over stdio, disabled by default. German interface.
 EOF
 install -m755 event-viewer "$base"
-install -m644 application.py widgets.py logs.py style.css "$base"
+install -m644 application.py widgets.py logs.py mcp_server.py style.css "$base"
 ln -s ../lib/event-viewer/event-viewer "$stage/usr/bin/event-viewer"
 install -Dm644 packaging/event-viewer.desktop "$share/applications/event-viewer.desktop"
 install -Dm644 packaging/event-viewer.svg "$share/icons/hicolor/scalable/apps/event-viewer.svg"
 ln -s ../../../share/icons/hicolor/scalable/apps/event-viewer.svg "$base/packaging/event-viewer.svg"
 install -m644 LICENSE "$doc/copyright"
-install -m644 THIRD_PARTY.md "$doc"
+sed 's/](LICENSE)/](copyright)/g' THIRD_PARTY.md > "$doc/THIRD_PARTY.md"
 sed -e 's/](LICENSE)/](copyright)/g' -e '/^!\[/d' README.md > "$doc/README.md"
+size=$(find "$stage/usr" -printf '%y %s\n' | awk '{ total += ($1 == "f" || $1 == "l") ? int(($2 + 1023) / 1024) : 1 } END { print total }')
+printf 'Installed-Size: %s\n' "$size" >> "$stage/DEBIAN/control"
 chmod 755 "$stage"
 dpkg-deb --root-owner-group --build "$stage" "dist/event-viewer_${version}_all.deb"
