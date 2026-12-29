@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: MIT
+"""Run in an isolated graphical session with EVENT_VIEWER_TEST_GUI=1."""
+import os
+from pathlib import Path
+import tempfile
+import time
+import unittest
+
+
+@unittest.skipUnless(os.environ.get("EVENT_VIEWER_TEST_GUI") == "1", "opt-in GTK integration test")
+class WindowTests(unittest.TestCase):
+    def test_viewer(self):
+        from application import Application, Window, GLib, logs
+        app = Application()
+        app.register(None)
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp)/"test.log"
+            file.write_text("2025-01-01 10:11:12 host vlc[2]: error: sound\n"
+                            "2025-01-01 10:10:01 host firefox[3]: warning: example\n")
+            window = Window(app, file)
+            self.addCleanup(window.close)
+            window.present()
+
+            def spin():
+                deadline = time.monotonic() + 5
+                ready = time.monotonic() + .25
+                while time.monotonic() < ready or window.busy:
+                    GLib.MainContext.default().iteration(False)
+                    time.sleep(.002)
+                    self.assertLess(time.monotonic(), deadline)
+            spin()
+            self.assertEqual(len(window.table.rows), 2)
+            self.assertEqual(window.current.source, "vlc")
+            window.sort(1)
+            self.assertEqual(window.current.source, "firefox")
+            window.table.selection.set_selected(1)
+            window.tabs[1].emit("clicked")
+            self.assertTrue(window.raw)
+            self.assertIn("vlc[2]", window.raw_content())
+            window.copy_text()
+            window.set_level(2)
+            self.assertEqual(window.current.level, 1)
+            window.search.set_text("sound")
+            spin()
+            self.assertIsNone(window.current)
+            window.set_level(0)
+            self.assertEqual(len(window.table.rows), 1)
+            window.search.set_text("")
+            window.set_time(0)
+            spin()
+            self.assertFalse(window.table.rows)
+            window.set_time(4)
+            spin()
+            window.live.set_active(False)
+            file.write_text("error: changed\n")
+            window.tick()
+            self.assertEqual(len(window.table.rows), 2)
+            window.live.set_active(True)
+            spin()
+            self.assertEqual(window.current.message, "error: changed")
+            self.assertEqual(sum(sum(b) for b in window.chart.bins), 1)
+            window.reader.load = lambda *args: ([], [])
+            window.nav[logs.APPS[0]].emit("clicked")
+            spin()
+            self.assertEqual(window.group, "Firefox")
+            self.assertIsNone(window.path)
+            self.assertTrue(window.table.empty.get_visible())

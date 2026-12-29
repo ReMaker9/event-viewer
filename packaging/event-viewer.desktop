@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Event Viewer
+Name[de]=Ereignisanzeige
+Comment=Explore system and application logs
+Comment[de]=System- und Anwendungsprotokolle durchsuchen
+Exec=event-viewer %f
+Icon=event-viewer
+Terminal=false
+Categories=System;Monitor;
+Keywords=journal;log;systemd;Ereignisse;Protokolle;
+StartupNotify=true
+StartupWMClass=event-viewer

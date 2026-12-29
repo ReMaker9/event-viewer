@@ -1,0 +1,69 @@
+# Event Viewer · Ereignisanzeige für Linux Mint
+
+System- und Anwendungsprotokolle in einem Fenster durchsuchen, nach Fehlern filtern und die Originalmeldung lesen. Die deutschsprachige GTK-4-Oberfläche orientiert sich an der Windows-Ereignisanzeige. Die Anwendung arbeitet lokal mit den Rechten des angemeldeten Benutzers.
+
+![Ereignisanzeige mit Navigationsbaum, Zeitverlauf und ausgewählter WLAN-Meldung](ereignisanzeige.png)
+
+Die Aufnahme zeigt die Anwendung mit künstlichen Beispieldaten. Im normalen Betrieb erscheinen ausschließlich Einträge aus lesbaren Quellen.
+
+## Installation
+
+Das [DEB-Paket der aktuellen Version](https://github.com/ReMaker9/event-viewer/releases/latest) herunterladen und in der Paketverwaltung öffnen. Alternativ im Download-Ordner ausführen.
+
+```sh
+sudo apt install ./event-viewer_1.0.0_all.deb
+event-viewer
+```
+
+Der Menüeintrag heißt **Ereignisanzeige**. Starte die Anwendung ohne sudo. Zum Entfernen genügt `sudo apt remove event-viewer`.
+
+## Bedienung
+
+- Wähle links eine Quelle. Die Pfeile öffnen und schließen die Bereiche **Systemprotokolle** und **Anwendungen**.
+- Die Suche berücksichtigt Meldung, Quelle, Computer, Prozess-ID und Protokoll. Wähle eine Stunde, 24 Stunden, sieben oder 30 Tage oder den gesamten verfügbaren Zeitraum.
+- Ein Klick auf eine Stufe in der Legende setzt oder entfernt den Filter. Der Zeitverlauf zählt die gefilterten Einträge in 144 gleich langen Abschnitten. Zeige mit der Maus auf einen Abschnitt, um die Anzahlen zu lesen.
+- Sortiere die Liste über die Spaltenköpfe. Wähle eine Zeile und wechsle zwischen **Allgemein** und **Rohdaten**. Die Trennlinie über den Details ist verschiebbar.
+- **Live** fragt alle vier Sekunden nach Änderungen. Schalte es für eine ruhige Ansicht aus. Mit F5 lädst du die Daten manuell neu.
+- Über **Protokolldatei öffnen** oder `event-viewer /pfad/zur/datei.log` öffnest du eine einzelne lokale Datei. Mit einem Klick auf einen Eintrag im Baum kehrst du zu den lokalen Quellen zurück.
+- **Exportieren** speichert alle aktuell gefilterten Zeilen in der gewählten Sortierung als UTF-8-CSV mit Semikolon. Formelähnliche Felder erhalten ein vorangestelltes Apostroph. Die Rohdaten bleiben außerhalb der CSV. Prüfe Protokollinhalte vor der Weitergabe auf vertrauliche Daten.
+
+| Tastenkürzel | Aktion |
+| --- | --- |
+| Strg+F | Suche fokussieren |
+| Strg+O | Datei öffnen |
+| Strg+S | CSV exportieren |
+| Strg+Umschalt+C | Angezeigte Details kopieren |
+| F5 | Aktualisieren |
+
+## Quellen und Grenzen
+
+**System.** Die Anwendung liest das über `journalctl` erreichbare Journal. Die Zuordnung zu Kernel, Diensten, Anmeldung, Netzwerk und Paketverwaltung erfolgt anhand von Prozess, systemd-Unit, Transport und Syslog-Facility. Ergänzend liest sie `/var/log/dpkg.log` und `/var/log/apt/history.log`. Bei leerem Journal wird auch `/var/log/syslog` versucht. Dieselbe Aktion kann in mehreren Quellen vorkommen.
+
+**Anwendungen.** Firefox, Google Chrome einschließlich Chromium, Thunderbird, LibreOffice, VLC und Timeshift werden anhand ihrer Journal-Kennungen erkannt. Hinzu kommen vorhandene `chrome_debug.log` unter `~/.config/google-chrome/` und `~/.config/chromium/` sowie die zwölf jüngsten nach Dateinamen sortierten Timeshift-Protokolle unter `/var/log/timeshift/`. Manche Apps schreiben nur bei aktivierter Protokollierung oder nur in eigene Dateien. Ein leerer Bereich bedeutet, dass keine passenden Einträge lesbar sind. Die Anwendung schaltet keine Protokollierung ein und verändert keine Zugriffsrechte.
+
+**Dateien.** Unterstützt werden lokale Textdateien, gzip-komprimierte Texte sowie systemd-Dateien mit der Endung `.journal` oder `.journal~`. Bei Textprotokollen zählt jede nicht leere Zeile als Ereignis. ISO-Zeit, klassische Syslog-Zeit, Uhrzeiten und APT-Startzeit werden soweit möglich erkannt. Sonst gilt die Änderungszeit der Datei. Ohne Journal-Priorität bestimmen deutsche und englische Schlüsselwörter die Stufe. Die Zuordnung ist eine Näherung.
+
+**Größenlimits.** Pro Journalabfrage werden bis zu 25.000 aktuelle Einträge bzw. 64 MiB JSON gelesen. Bei Textdateien gelten je Datei die letzten 8 MiB und maximal 25.000 Zeilen. Gzip-Dateien dürfen entpackt höchstens 8 MiB umfassen. Auch „Gesamter Zeitraum“ und der CSV-Export beziehen sich auf die geladenen Daten. Hinweise zu Kürzungen und Lesefehlern erscheinen unten in der Statusleiste.
+
+## Aus dem Quellcode
+
+Python ab 3.10 und GTK ab 4.8 sind erforderlich. Getestet unter Linux Mint 27 mit GTK 4.22. Auf Debian- und Ubuntu-basierten Systemen mit passenden Paketversionen werden die Abhängigkeiten über die Paketverwaltung installiert.
+
+```sh
+sudo apt install python3 python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-4.0 systemd adwaita-icon-theme
+git clone https://github.com/ReMaker9/event-viewer.git
+cd event-viewer
+./event-viewer
+/usr/bin/python3 -m unittest -v
+./build-deb
+```
+
+Das DEB liegt in `dist/`. Für den optionalen Oberflächentest werden Xvfb, xauth und dbus-run-session benötigt.
+
+```sh
+EVENT_VIEWER_TEST_GUI=1 xvfb-run -a dbus-run-session -- /usr/bin/python3 -m unittest -v test_gui
+```
+
+## Lizenz
+
+Der eigene Quellcode, die Tests, die Paketerstellung, die Textdokumentation und das App-Symbol stehen unter der [MIT-Lizenz](LICENSE). Die [Hinweise zu Drittsoftware, Marken und Bildbestandteilen](THIRD_PARTY.md) nennen die Urheber und Lizenzen der eingeblendeten Systemsymbole. Teile des Projekts wurden mit generativer KI erstellt.
