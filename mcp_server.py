@@ -12,7 +12,7 @@ import time
 
 import logs
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MAX_REQUEST = 64 * 1024
 GROUPS = (logs.ALL, logs.SYS, *logs.SYSTEM, logs.APP, *logs.APPS)
@@ -158,7 +158,7 @@ class LogTools:
         ident = secrets.token_hex(12)
         entry = summary(event, ident)
         self.recent[ident] = dict(entry, message=event.message[:8192], truncated=len(event.message) > 8192,
-                                  pid=event.pid[:64], host=event.host[:256], raw=event.raw[:16384],
+                                  pid=event.pid[:64], host=event.host[:256], path=event.path, raw=event.raw[:16384],
                                   raw_truncated=len(event.raw) > 16384)
         if len(self.recent) > 256:
             self.recent.popitem(last=False)

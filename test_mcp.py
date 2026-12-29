@@ -36,7 +36,7 @@ class MCPTests(unittest.TestCase):
         self.assertIn("tools", reply["result"]["capabilities"])
         self.assertIsNone(self.server.handle(READY))
         now = time.time()
-        rows = [logs.Event(now - 60, 0, "NetworkManager", "WLAN fehlt", "Netzwerk", "private", "12", "mint"),
+        rows = [logs.Event(now - 60, 0, "NetworkManager", "WLAN fehlt", "Netzwerk", "private", "12", "mint", path="/var/log/example.log"),
                 logs.Event(now - 120, 1, "firefox", "Warnung", "Firefox", "raw2"),
                 logs.Event(now - 180, 2, "vlc", "Info", "VLC", "raw3"),
                 logs.Event(now - 90000, 0, "kernel", "alt", "Kernel", "raw4")]
@@ -113,7 +113,9 @@ class MCPTests(unittest.TestCase):
     def test_raw_permission_and_revocation(self):
         mcp.set_access(2)
         ident = self.call("get_events")["events"][0]["event_id"]
-        self.assertNotIn("raw", self.call("get_event_details", event_id=ident))
+        details = self.call("get_event_details", event_id=ident)
+        self.assertNotIn("raw", details)
+        self.assertEqual(details["path"], "/var/log/example.log")
         self.assertEqual(self.call("get_event_details", event_id=ident, include_raw=True)["raw"], "private")
         mcp.set_access(1)
         self.call("get_event_details", True, event_id=ident, include_raw=True)

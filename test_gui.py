@@ -11,7 +11,7 @@ from unittest.mock import patch
 @unittest.skipUnless(os.environ.get("EVENT_VIEWER_TEST_GUI") == "1", "opt-in GTK integration test")
 class WindowTests(unittest.TestCase):
     def test_viewer(self):
-        from application import Application, Window, GLib, logs
+        from application import Application, Window, GLib, logs, terminal_command
         app = Application()
         app.register(None)
         with tempfile.TemporaryDirectory() as tmp:
@@ -19,7 +19,7 @@ class WindowTests(unittest.TestCase):
             profile = patch.dict(os.environ, XDG_CONFIG_HOME=tmp)
             profile.start()
             self.addCleanup(profile.stop)
-            file = Path(tmp)/"test.log"
+            file = Path(tmp)/"test (1); file.log"
             file.write_text("2025-01-01 10:11:12 host vlc[2]: error: sound\n"
                             "2025-01-01 10:10:01 host firefox[3]: warning: example\n")
             window = Window(app, file)
@@ -45,6 +45,19 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(mcp_server.access(), 0)
             self.assertEqual(len(window.table.rows), 2)
             self.assertEqual(window.current.source, "vlc")
+            self.assertEqual(window.log_path.get_text(), str(file))
+            self.assertIn("Passwortabfrage", window.nav)
+            window.open_context(1, 150, 65)
+            self.assertEqual(window.current.source, "firefox")
+            self.assertTrue(window.folder_btn.get_sensitive())
+            self.assertTrue(window.tail_btn.get_sensitive())
+            with patch("application.shutil.which", return_value="/usr/bin/test-terminal"):
+                args = terminal_command(window.context_event)
+                self.assertEqual(args[-4:], ["/usr/bin/tail", "-f", "--", str(file)])
+                journal = logs.Event(1, 0, "kernel", "", "Kernel", "{}", kind="journal")
+                self.assertEqual(terminal_command(journal)[-4:],
+                                 ["/usr/bin/journalctl", "--follow", "--no-pager", "--identifier=kernel"])
+            window.context_menu.popdown()
             window.sort(1)
             self.assertEqual(window.current.source, "firefox")
             window.table.selection.set_selected(1)

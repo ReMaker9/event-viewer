@@ -26,11 +26,46 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(logs.severity("Zeitüberschreitung: timeout"), 1)
 
     def test_groups(self):
-        for name, category in zip(("kernel", "cups", "lightdm", "NetworkManager", "apt-get",
+        for name, category in zip(("kernel", "cups", "lightdm", "polkit-agent-helper-1", "NetworkManager", "apt-get",
                                     "firefox-bin", "chrome", "thunderbird", "soffice.bin", "vlc", "timeshift-gtk"),
                                    logs.SYSTEM + logs.APPS):
             self.assertEqual(logs.category(name), category)
         self.assertEqual(logs.category("systemd", "app-flatpak-org.mozilla.firefox-123.scope"), "Firefox")
+
+    def test_sgx_only_known_kernel_notice_is_info(self):
+        record = dict(self.record(1), PRIORITY="3", SYSLOG_IDENTIFIER="kernel",
+                      MESSAGE="x86/cpu: SGX disabled or unsupported by BIOS.")
+        raw = json.dumps(record)
+        event = logs.journal_event(record, raw)
+        self.assertEqual((event.group, event.level, event.raw), ("Kernel", 2, raw))
+        self.assertFalse(list(logs.filtered([event], "Kernel", 0, "")))
+        for change in (dict(SYSLOG_IDENTIFIER="example"), dict(MESSAGE="SGX driver error"),
+                       dict(MESSAGE=record["MESSAGE"] + " Hardware failure")):
+            self.assertEqual(logs.journal_event(record | change, raw).level, 0)
+
+    def test_password_events_are_distinct_from_sessions(self):
+        msg = "pam_ecryptfs: Error adding passphrase key token to user session keyring; rc = [-5]"
+        record = dict(self.record(1), PRIORITY="3", SYSLOG_IDENTIFIER="polkit-agent-helper-1", MESSAGE=msg)
+        event = logs.journal_event(record, json.dumps(record))
+        self.assertEqual((event.group, event.level), ("Passwortabfrage", 0))
+        self.assertEqual(logs.category("sudo", message="pam_unix(sudo:auth): authentication failure"), event.group)
+        self.assertEqual(logs.category("sudo", message="pam_unix(sudo:session): session opened"), "Anmeldung")
+        self.assertEqual(logs.category("lightdm", message="login successful"), "Anmeldung")
+        line = "2026-01-01T10:00:00 host polkit-agent-helper-1[42]: " + msg
+        self.assertEqual(logs.parse_line(line, 0, "auth.log").group, event.group)
+        self.assertEqual(list(logs.filtered([event], logs.SYS, -1, "")), [event])
+
+    @patch("logs.subprocess.run")
+    def test_journal_paths_match_cursor_not_time(self, run):
+        header = "File path: /log/system.journal\nFile path: /log/user.journal\n"
+        run.side_effect = [MagicMock(stdout=header), MagicMock(stdout=b'{"__CURSOR":"c2"}\n'),
+                           MagicMock(stdout=b'{"__CURSOR":"c1"}\n')]
+        rows = [logs.journal_event(dict(self.record(1), __CURSOR=key), "{}") for key in ("c1", "c2", "c3")]
+        logs.journal_paths(rows)
+        self.assertEqual([r.path for r in rows], ["/log/user.journal", "/log/system.journal", ""])
+        self.assertEqual(rows[1].kind, "journal")
+        explicit = logs.journal_event(self.record(1), "{}", Path("/log/backup.journal"))
+        self.assertEqual((explicit.path, explicit.kind), ("/log/backup.journal", "journal-file"))
 
     def test_filters(self):
         r = logs.journal_event(self.record(1), "raw")
@@ -39,6 +74,7 @@ class JournalTests(unittest.TestCase):
         self.assertFalse(list(logs.filtered([r], logs.ALL, 0, "")))
         self.assertFalse(list(logs.filtered([r], "VLC", -1, "")))
 
+    @patch("logs.journal_paths", lambda events: None)
     @patch("logs.local_sources", return_value=[])
     @patch("logs.subprocess.Popen")
     def test_incremental_journal(self, popen, sources):
@@ -71,6 +107,7 @@ class FileTests(unittest.TestCase):
         self.path.write_text("2022-01-19 10:11:12 host vlc[99]: failed\n")
         rows, notes = reader.load(0, self.path)
         self.assertEqual(notes, [])
+        self.assertEqual(rows[0].path, str(self.path))
         self.assertEqual((rows[0].pid, rows[0].level, rows[0].group), ("99", 0, "VLC"))
         self.assertFalse(reader.load(3600, self.path)[0])
         self.path.write_text("warning!\nnext\n")
@@ -99,10 +136,11 @@ class FileTests(unittest.TestCase):
         self.assertRaises(ValueError, logs.read_text, self.path)
 
     def test_export(self):
-        row = logs.Event(0, 1, "foo", " =2+2;\nÄ", "group", "private-raw")
+        row = logs.Event(0, 1, "foo", " =2+2;\nÄ", "group", "private-raw", path="/var/log/example.log")
         logs.export_csv(self.path, [row])
         with self.path.open(encoding="utf-8-sig", newline="") as f:
             table = list(csv.reader(f, delimiter=";"))
         self.assertEqual(table[1][3], "' =2+2;\nÄ")
         self.assertNotIn("private-raw", self.path.read_text())
+        self.assertEqual(table[1][-1], row.path)
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)

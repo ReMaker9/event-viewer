@@ -191,8 +191,9 @@ class Histogram(Gtk.DrawingArea):
 
 
 class EventTable(Gtk.Box):
-    def __init__(self, changed, sort):
+    def __init__(self, changed, sort, context):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, vexpand=True)
+        self.context = context
         self.rows = []
         self.headers = box(style="columns")
         self.labels = []
@@ -256,7 +257,17 @@ class EventTable(Gtk.Box):
         row.message = label(expand=True, ellipsis=True)
         for widget in (row.date, row.source, row.message):
             row.append(widget)
+        right_click = Gtk.GestureClick(button=3)
+        right_click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        right_click.connect("pressed", self.row_context, item)
+        row.add_controller(right_click)
         item.set_child(row)
+
+    def row_context(self, gesture, count, x, y, item):
+        point = item.get_child().translate_coordinates(self, x, y)
+        if point is not None:
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            self.context(item.get_position(), *point[-2:])
 
     def bind_row(self, factory, item):
         row = item.get_child()

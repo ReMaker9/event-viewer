@@ -11,7 +11,7 @@ Die Aufnahme zeigt die Anwendung mit künstlichen Beispieldaten. Im normalen Bet
 Das [DEB-Paket der aktuellen Version](https://github.com/ReMaker9/event-viewer/releases/latest) herunterladen und in der Paketverwaltung öffnen. Alternativ im Download-Ordner ausführen.
 
 ```sh
-sudo apt install ./event-viewer_1.1.0-1_all.deb
+sudo apt install ./event-viewer_1.2.0-1_all.deb
 event-viewer
 ```
 
@@ -35,9 +35,30 @@ Der Menüeintrag heißt **Ereignisanzeige**. Starte die Anwendung ohne sudo. Zum
 | Strg+Umschalt+C | Angezeigte Details kopieren |
 | F5 | Aktualisieren |
 
+## Protokolldatei und Kontextmenü
+
+Unter den Details steht der vollständige Pfad der **Protokolldatei**. Bei einem langen Pfad zeigt ein Mauszeiger über dem Feld den ganzen Namen. Das Kopiersymbol übernimmt ihn ungekürzt. Auch die allgemeinen Details, der CSV-Export und das MCP-Werkzeug `get_event_details` enthalten den Pfad, soweit er ermittelt werden konnte.
+
+![Kontextmenü einer ausgewählten Meldung mit Terminal, Dateimanager und Kopierfunktion](kontextmenue.png)
+
+Ein Rechtsklick in der Liste wählt die betreffende Zeile aus.
+
+- **CLI Tail -f** öffnet im Terminal bei Textdateien `tail -f`. Für das lokale systemd-Journal verfolgt `journalctl -f` die gewählte Quelle auch dann, wenn der angeklickte Eintrag schon archiviert ist. Bei einer manuell geöffneten Journaldatei folgt die Ansicht dieser Datei. In der Terminalansicht gelten die Such- und Zeitfilter der Oberfläche nicht. Mit Strg+C beendest du die Live-Ausgabe. Für komprimierte gzip-Archive ist die Aktion deaktiviert.
+- **Im Dateimanager öffnen** öffnet den Ordner im Standard-Dateimanager. Wenn die Desktop-Umgebung es unterstützt, wird die Datei markiert.
+- **Pfad kopieren** legt nur den vollständigen Dateipfad in die Zwischenablage.
+
+Das Journal kann gleichzeitig Einträge in mehreren Dateien speichern. Die Anwendung gleicht die Kennung jedes Ereignisses mit den Einträgen in den einzelnen Journaldateien ab. Fehlt ein eindeutiger Treffer, zeigt sie dies an und sperrt die Pfadaktionen. Nach einer Rotation oder Verschiebung der Dateien aktualisiert F5 die Zuordnung.
+
+## Einordnung der Meldungen
+
+**Passwortabfrage** ist eine eigene Kategorie unter Systemprotokolle. Sie enthält Einträge von Kennworthilfsprogrammen wie `polkit-agent-helper-1` und typische PAM-Meldungen zur Kennwortprüfung. Allgemeine Sitzungsereignisse bleiben unter **Anmeldung**. Der Schweregrad bleibt erhalten. Ein Eintrag in dieser Kategorie bedeutet nicht automatisch, dass ein Passwort falsch eingegeben wurde.
+
+Die Kernel-Hinweise `x86/cpu: SGX disabled or unsupported by BIOS.` und `x86/cpu: SGX disabled by BIOS.` zeigt die Anwendung als **Information**. Andere Kernel-Fehler behalten ihre Einstufung. Die Originaldaten bleiben unverändert.
+
+
 ## Quellen und Grenzen
 
-**System.** Die Anwendung liest das über `journalctl` erreichbare Journal. Die Zuordnung zu Kernel, Diensten, Anmeldung, Netzwerk und Paketverwaltung erfolgt anhand von Prozess, systemd-Unit, Transport und Syslog-Facility. Ergänzend liest sie `/var/log/dpkg.log` und `/var/log/apt/history.log`. Bei leerem Journal wird auch `/var/log/syslog` versucht. Dieselbe Aktion kann in mehreren Quellen vorkommen.
+**System.** Die Anwendung liest das über `journalctl` erreichbare Journal. Die Zuordnung zu Kernel, Diensten, Anmeldung, Passwortabfrage, Netzwerk und Paketverwaltung erfolgt anhand von Prozess, systemd-Unit, Transport und Syslog-Facility. Ergänzend liest sie `/var/log/dpkg.log` und `/var/log/apt/history.log`. Bei leerem Journal wird auch `/var/log/syslog` versucht. Dieselbe Aktion kann in mehreren Quellen vorkommen.
 
 **Anwendungen.** Firefox, Google Chrome einschließlich Chromium, Thunderbird, LibreOffice, VLC und Timeshift werden anhand ihrer Journal-Kennungen erkannt. Hinzu kommen vorhandene `chrome_debug.log` unter `~/.config/google-chrome/` und `~/.config/chromium/` sowie die zwölf jüngsten nach Dateinamen sortierten Timeshift-Protokolle unter `/var/log/timeshift/`. Manche Apps schreiben nur bei aktivierter Protokollierung oder nur in eigene Dateien. Ein leerer Bereich bedeutet, dass keine passenden Einträge lesbar sind. Die Anwendung schaltet keine Protokollierung ein und verändert keine Zugriffsrechte.
 
@@ -72,7 +93,7 @@ Die Freigabe gilt für lokale Clients im gleichen Benutzerprofil und bleibt auch
 | `get_events` | Gefilterte Ereignisse mit Kurztext und Sitzungs-ID |
 | `search_events` | Wörtliche Suche über `query`, ohne Beachtung der Großschreibung |
 | `get_errors` | Fehler und Warnungen, mit `include_warnings=false` nur Fehler |
-| `get_event_details` | Details per `event_id`, bei separater Freigabe und `include_raw=true` auch Rohdaten |
+| `get_event_details` | Details und Dateipfad per `event_id`, bei separater Freigabe und `include_raw=true` auch Rohdaten |
 | `get_statistics` | Verteilung nach Stufe und Gruppe sowie häufigste Fehlerquellen |
 
 Beispiel für die Argumente von `search_events` bei WLAN-Problemen in den letzten sechs Stunden.

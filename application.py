@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: MIT
 """Native GTK 4 event viewer for Linux Mint."""
 from datetime import datetime
+import glob
 import json
+import os
+import shutil
 from pathlib import Path
 from threading import Thread
 
@@ -20,9 +23,41 @@ RANGES = ("Letzte Stunde", "Letzte 24 Stunden", "Letzte 7 Tage", "Letzte 30 Tage
 SECONDS = (3600, 86400, 604800, 2592000, 0)
 LEVEL_MENU = ("Alle Stufen", "Fehler", "Warnungen", "Informationen")
 SYMBOLS = ("cpu-symbolic", "network-server-symbolic", "security-high-symbolic",
-           "network-wired-symbolic", "package-x-generic-symbolic")
+           "dialog-password-symbolic", "network-wired-symbolic", "package-x-generic-symbolic")
 APP_ICONS = ("firefox", "google-chrome", "thunderbird", "libreoffice-startcenter", "vlc", "timeshift")
 COLUMNS = ("Stufe", "Datum und Uhrzeit", "Quelle", "Meldung")
+
+
+def terminal_command(event):
+    """Keep arguments separate, including file names containing shell characters."""
+    if event.kind == "journal":
+        cmd = ["/usr/bin/journalctl", "--follow", "--no-pager", "--identifier=" + event.source]
+    elif not event.path or not Path(event.path).is_file():
+        raise ValueError("Protokolldatei nicht mehr vorhanden. Bitte mit F5 aktualisieren.")
+    elif event.kind == "journal-file":
+        cmd = ["/usr/bin/journalctl", "--follow", "--no-pager", "--file=" + glob.escape(event.path)]
+    elif event.kind == "text":
+        cmd = ["/usr/bin/tail", "-f", "--", event.path]
+    else:
+        raise ValueError("Komprimierte Protokolle lassen sich nicht live verfolgen.")
+    candidates = []
+    if "cinnamon" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower():
+        schema = "org.cinnamon.desktop.default-applications.terminal"
+        if Gio.SettingsSchemaSource.get_default().lookup(schema, True):
+            settings = Gio.Settings.new(schema)
+            name = settings.get_string("exec")
+            flag = settings.get_string("exec-arg")
+            if name in ("gnome-terminal", "velocitty"):
+                flag = "--"
+            if flag in ("--", "-e", "-x"):
+                candidates.append((name, flag))
+    candidates.extend((("xdg-terminal-exec", "--"), ("x-terminal-emulator", "-e"),
+                       ("gnome-terminal", "--"), ("konsole", "-e"), ("xterm", "-e")))
+    for name, flag in candidates:
+        terminal = shutil.which(name)
+        if terminal:
+            return [terminal, flag, *cmd]
+    raise FileNotFoundError("Kein Terminal gefunden.")
 
 
 def number(value):
@@ -78,7 +113,8 @@ class Window(Gtk.ApplicationWindow):
         right = box(True, expand=True)
         body.append(right)
         right.append(self.toolbar())
-        self.table = EventTable(self.selected, self.sort)
+        self.table = EventTable(self.selected, self.sort, self.open_context)
+        self.create_context_menu()
         self.pane = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, vexpand=True)
         self.pane.set_start_child(self.table)
         self.pane.set_resize_start_child(True)
@@ -260,6 +296,82 @@ class Window(Gtk.ApplicationWindow):
         top.append(self.chart)
         return top
 
+    def create_context_menu(self):
+        menu = Gtk.Popover(has_arrow=False)
+        menu.set_parent(self.table)
+        content = box(True, spacing=2, style="event-menu")
+        self.tail_btn = button("CLI Tail -f", self.open_terminal, "utilities-terminal-symbolic", "option")
+        self.folder_btn = button("Im Dateimanager öffnen", self.open_folder, "folder-open-symbolic", "option")
+        self.path_btn = button("Pfad kopieren", self.copy_path, "edit-copy-symbolic", "option")
+        for btn in (self.tail_btn, self.folder_btn, self.path_btn):
+            btn.get_child().set_halign(Gtk.Align.START)
+            content.append(btn)
+        menu.set_child(content)
+        self.context_menu = menu
+
+    def open_context(self, index, x, y):
+        if index >= len(self.table.rows):
+            return
+        self.table.selection.set_selected(index)
+        event = self.table.rows[index]
+        self.context_event = event
+        self.tail_btn.set_sensitive(event.kind != "gzip" and bool(event.path or event.kind == "journal"))
+        if event.kind == "gzip":
+            hint = "Komprimierte Archive können nicht live verfolgt werden."
+        elif event.kind == "journal":
+            hint = "Neue Einträge dieser Quelle im lokalen Journal verfolgen."
+        else:
+            hint = "Neue Einträge der gewählten Datei im Terminal verfolgen."
+        self.tail_btn.set_tooltip_text(hint)
+        self.folder_btn.set_sensitive(bool(event.path))
+        self.path_btn.set_sensitive(bool(event.path))
+        self.folder_btn.set_tooltip_text(event.path or "Dateipfad nicht verfügbar")
+        rect = Gdk.Rectangle()
+        rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
+        self.context_menu.set_pointing_to(rect)
+        self.context_menu.popup()
+
+    def copy_path(self):
+        self.context_menu.popdown()
+        self.get_clipboard().set(self.context_event.path)
+
+    def open_terminal(self):
+        self.context_menu.popdown()
+        try:
+            args = terminal_command(self.context_event)
+            process = Gio.Subprocess.new(args, Gio.SubprocessFlags.NONE)
+            process.wait_check_async(None, self.terminal_done)
+        except (OSError, ValueError, GLib.Error) as exc:
+            self.error(f"Terminal konnte nicht geöffnet werden. {exc}")
+
+    def terminal_done(self, process, result):
+        try:
+            process.wait_check_finish(result)
+        except GLib.Error as exc:
+            if not self.closed:
+                self.error(f"Terminal oder Protokollbefehl fehlgeschlagen. {exc.message}")
+
+    def open_folder(self):
+        self.context_menu.popdown()
+        file = Gio.File.new_for_path(self.context_event.path)
+
+        def open_parent():
+            try:
+                Gio.AppInfo.launch_default_for_uri(file.get_parent().get_uri(), None)
+            except GLib.Error as exc:
+                self.error(f"Ordner konnte nicht geöffnet werden. {exc.message}")
+
+        def done(launcher, result):
+            try:
+                launcher.open_containing_folder_finish(result)
+            except GLib.Error:
+                open_parent()
+
+        if hasattr(Gtk, "FileLauncher") and file.query_exists(None):
+            Gtk.FileLauncher.new(file).open_containing_folder(self, None, done)
+        else:
+            open_parent()
+
     def details(self):
         area = box(True, style="details")
         bar = box(spacing=22, style="tabs")
@@ -304,6 +416,16 @@ class Window(Gtk.ApplicationWindow):
         self.raw_text = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR,
                                     left_margin=24, right_margin=24, top_margin=12, bottom_margin=12)
         area.append(self.detail_scroll)
+        path_row = box(spacing=10, style="path-row")
+        path_row.append(label("Protokolldatei", "small"))
+        self.log_path = label("", "log-path", expand=True, ellipsis=True)
+        self.log_path.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        self.log_path.set_selectable(True)
+        path_row.append(self.log_path)
+        self.copy_path_btn = button("", self.copy_selected_path, "edit-copy-symbolic",
+                                    "copy", "Dateipfad kopieren")
+        path_row.append(self.copy_path_btn)
+        area.append(path_row)
         self.show_raw(False)
         return area
 
@@ -410,6 +532,10 @@ class Window(Gtk.ApplicationWindow):
 
     def show_details(self):
         e = self.current
+        path = e.path if e else ""
+        self.log_path.set_text(path or ("Dateipfad nicht ermittelbar" if e else "–"))
+        self.log_path.set_tooltip_text(path or None)
+        self.copy_path_btn.set_sensitive(bool(path))
         self.copy_btn.set_sensitive(bool(e))
         self.copy_btn.get_child().get_last_child().set_text("Kopieren")
         self.detail_scroll.get_vadjustment().set_value(0)
@@ -432,12 +558,18 @@ class Window(Gtk.ApplicationWindow):
             field.set_text(value)
             field.set_tooltip_text(value)
 
+    def copy_selected_path(self):
+        if self.current and self.current.path:
+            self.get_clipboard().set(self.current.path)
+
     def copy_text(self):
         e = self.current
         if e:
             text = self.raw_content() if self.raw else (
                 f"{e.date} · {logs.LEVELS[e.level]} · {e.source}\n{e.message}\n"
                 f"{e.group} · {e.host} · PID {e.pid or '–'}")
+            if e.path and not self.raw:
+                text += f"\nProtokolldatei · {e.path}"
             self.get_clipboard().set(text)
             self.copy_btn.get_child().get_last_child().set_text("Kopiert")
 

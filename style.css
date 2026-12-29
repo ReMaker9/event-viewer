@@ -27,7 +27,7 @@ button.nav.active { background: #25483e; color: #79e1b1; border-color: #79e1b1; 
 button.arrow { padding: 0 4px; min-height: 33px; color: #b8c2ce; }
 .branch { border-left: 1px solid #495059; margin: 1px 0 0 37px; }
 .branch button.nav { margin-left: 7px; padding-left: 7px; }
-.openbox { margin: 16px 15px 58px; border-top: 1px solid #40454d; padding-top: 18px; }
+.openbox { margin: 12px 15px 17px; border-top: 1px solid #40454d; padding-top: 18px; }
 .event-tools { background: #202327; padding: 14px 24px 14px; }
 .title { font-size: 23px; font-weight: bold; color: #f4f6f8; }
 .tools { margin: 13px 0 10px; }
@@ -70,3 +70,9 @@ headerbar menubutton > button { padding: 3px 11px; font-size: 13px; }
 headerbar menubutton.mcp-on > button { background: #25483e; border-color: #49866c; color: #79e1b1; }
 .mcp-panel { padding: 13px; }
 .mcp-command { background: #191c20; border-radius: 6px; padding: 9px; font-family: monospace; color: #79e1b1; }
+.path-row { min-height: 36px; border-top: 1px solid #3b4047; padding: 0 20px 0 24px; }
+.log-path { font-family: monospace; font-size: 12.5px; color: #c8d4e0; }
+.event-menu { padding: 4px; }
+.event-menu button.option { min-height: 24px; padding: 6px 12px; }
+.event-menu button.option:hover { background: #35473f; }
+.event-menu button.option:disabled { color: #828b95; }

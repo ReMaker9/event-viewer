@@ -2,7 +2,7 @@
 """Read systemd journals and bounded snapshots of local text logs."""
 import csv
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 import glob
 import gzip
@@ -23,7 +23,8 @@ MAX_EVENTS = 25000
 MAX_FILE = 8 * 1024 * 1024
 MAX_JOURNAL = 64 * 1024 * 1024
 LEVELS = ("Fehler", "Warnung", "Information")
-SYSTEM = ("Kernel", "Dienste", "Anmeldung", "Netzwerk", "Paketverwaltung")
+PASSWORD = "Passwortabfrage"
+SYSTEM = ("Kernel", "Dienste", "Anmeldung", PASSWORD, "Netzwerk", "Paketverwaltung")
 APPS = ("Firefox", "Google Chrome", "Thunderbird", "LibreOffice", "VLC", "Timeshift")
 ALL = "Alle Ereignisse"
 SYS = "Systemprotokolle"
@@ -51,23 +52,35 @@ def clean(value):
     return str(value if value is not None else "").replace("\0", "�").encode(errors="replace").decode()
 
 
-def category(source, unit="", transport="", facility=""):
+SGX_NOTICE = re.compile(r"x86/cpu:\s*SGX disabled(?: or unsupported)? by BIOS\.?", re.I)
+PASSWORD_SOURCES = re.compile(r"(?:polkit-agent-helper(?:-\d+)?|unix_chkpwd|systemd-ask-password(?:-.*)?|ssh-askpass)", re.I)
+PASSWORD_MESSAGE = re.compile(
+    r"\bpam_[\w-]+\([^)]*:auth\)|\bpam_ecryptfs:.*\bpassphrase\b|"
+    r"\b(?:incorrect password attempts?|authentication failure|password required|failed password)\b", re.I)
+
+
+def category(source, unit="", transport="", facility="", message=""):
     name = f"{source} {unit}".lower()
     if transport == "kernel" or source.lower() == "kernel":
         return SYSTEM[0]
+    if (PASSWORD_SOURCES.fullmatch(source) or
+            (AUTH.search(name) or facility in ("4", "10")) and PASSWORD_MESSAGE.search(message)):
+        return PASSWORD
     for app, pattern in zip(APPS, APP_RE):
         if pattern.search(name):
             return app
     if AUTH.search(name) or facility in ("4", "10"):
         return SYSTEM[2]
     if NET.search(name):
-        return SYSTEM[3]
+        return "Netzwerk"
     if PKG.search(name):
-        return SYSTEM[4]
+        return "Paketverwaltung"
     return SYSTEM[1]
 
 
-def severity(message, priority=None):
+def severity(message, priority=None, *, kernel=False):
+    if kernel and SGX_NOTICE.fullmatch(message.strip()):
+        return 2
     if str(priority) in ("0", "1", "2", "3", "4", "5", "6", "7"):
         return 0 if int(priority) <= 3 else 1 if int(priority) == 4 else 2
     return 0 if ERROR.search(message) else 1 if WARN.search(message) else 2
@@ -83,6 +96,9 @@ class Event:
     raw: str
     pid: str = ""
     host: str = HOST
+    path: str = ""
+    cursor: str = ""
+    kind: str = "text"
 
     @property
     def date(self):
@@ -90,18 +106,71 @@ class Event:
 
     @property
     def identity(self):
-        return self.timestamp, self.source, self.pid, self.message
+        return self.timestamp, self.source, self.pid, self.message, self.cursor, self.path
 
 
-def journal_event(record, raw):
+def journal_event(record, raw, path=None):
     stamp = int(record["__REALTIME_TIMESTAMP"]) / 1e6
     datetime.fromtimestamp(stamp)
     unit = clean(record.get("_SYSTEMD_USER_UNIT") or record.get("_SYSTEMD_UNIT"))
     source = clean(record.get("SYSLOG_IDENTIFIER") or record.get("_COMM") or unit or "Journal")
     msg = clean(record.get("MESSAGE")) or "(Keine Textmeldung)"
-    group = category(source, unit, record.get("_TRANSPORT"), clean(record.get("SYSLOG_FACILITY")))
-    return Event(stamp, severity(msg, clean(record.get("PRIORITY"))), source, msg, group, raw,
-                 clean(record.get("_PID") or record.get("SYSLOG_PID")), clean(record.get("_HOSTNAME")) or HOST)
+    group = category(source, unit, record.get("_TRANSPORT"), clean(record.get("SYSLOG_FACILITY")), msg)
+    level = severity(msg, clean(record.get("PRIORITY")), kernel=group == "Kernel")
+    return Event(stamp, level, source, msg, group, raw,
+                 clean(record.get("_PID") or record.get("SYSLOG_PID")), clean(record.get("_HOSTNAME")) or HOST,
+                 str(path.absolute()) if path else "", clean(record.get("__CURSOR")),
+                 "journal-file" if path else "journal")
+
+
+def journal_files(start, end):
+    """Narrow down candidates by time, never infer the file from its name or UID."""
+    result = subprocess.run(
+        ["/usr/bin/journalctl", "--header", "--no-pager", "--quiet"],
+        env={**os.environ, "LC_ALL": "C"}, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, timeout=5, check=True, text=True, errors="replace")
+    for section in result.stdout.split("File path: ")[1:]:
+        filename = section.splitlines()[0]
+        if not filename.startswith("/") or not filename.endswith((".journal", ".journal~")):
+            continue
+        times = re.findall(r"^(?:Head|Tail) realtime timestamp: .*\(([0-9a-fA-F]+)\)$", section, re.M)
+        if len(times) == 2:
+            first, last = sorted(int(t, 16) / 1e6 for t in times)
+            if first > end or last < start:
+                continue
+        yield filename
+
+
+def journal_paths(events):
+    """Verify individual cursors in each candidate (system and user journals overlap)."""
+    pending = {e.cursor: i for i, e in enumerate(events) if e.cursor}
+    if not pending:
+        return
+    start = int(min(e.timestamp for e in events))
+    end = int(max(e.timestamp for e in events)) + 1
+    try:
+        for path in journal_files(start, end):
+            args = ["/usr/bin/journalctl", "--file=" + glob.escape(path), "--no-pager", "--quiet",
+                    "--output=json", "--output-fields=__CURSOR", "--reverse", f"--lines={MAX_EVENTS}",
+                    f"--since=@{start}", f"--until=@{end}"]
+            try:
+                result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                        timeout=5, check=True)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            for line in result.stdout.splitlines():
+                try:
+                    cursor = json.loads(line)["__CURSOR"]
+                except (KeyError, TypeError, ValueError):
+                    continue
+                index = pending.pop(cursor, None)
+                if index is not None:
+                    events[index] = replace(events[index], path=path)
+                    if not pending:
+                        return
+    except (OSError, subprocess.SubprocessError):
+        # A missing or unreadable header must never hide an event.
+        return
 
 
 def journal(since, path=None, cursor=None, until=None):
@@ -132,7 +201,7 @@ def journal(since, path=None, cursor=None, until=None):
                 raw = line.decode(errors="replace").strip()
                 try:
                     record = json.loads(raw)
-                    event = journal_event(record, raw)
+                    event = journal_event(record, raw, path)
                     if cursor or not events:
                         latest = record.get("__CURSOR")
                     events.append(event)
@@ -143,6 +212,8 @@ def journal(since, path=None, cursor=None, until=None):
             proc.stdout.close()
             if proc.wait() and not warnings:
                 warnings.append("Journal nicht lesbar")
+    if not path:
+        journal_paths(events)
     if cursor:
         events.reverse()
     return events, latest, warnings
@@ -155,7 +226,7 @@ CLOCK = re.compile(r"^\[?(\d\d:\d\d:\d\d)\]?\s+(.*)")
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
-def parse_line(line, fallback, default, group=None):
+def parse_line(line, fallback, default, group=None, *, path="", kind="text"):
     stamp, msg, host, source, pid = fallback, line, HOST, default, ""
     match = ISO.match(line)
     old = SYSLOG.match(line)
@@ -182,7 +253,9 @@ def parse_line(line, fallback, default, group=None):
     fields = SOURCE.match(msg)
     if fields and not group and (match or old):
         host, source, pid, msg = fields.groups()
-    return Event(stamp, severity(line), source, msg, group or category(source), line, pid or "", host or HOST)
+    group = group or category(source, message=msg)
+    level = severity(msg if group == "Kernel" else line, kernel=group == "Kernel")
+    return Event(stamp, level, source, msg, group, line, pid or "", host or HOST, path=path, kind=kind)
 
 
 def read_text(path, source=None, group=None, *, nofollow=False):
@@ -215,17 +288,19 @@ def read_text(path, source=None, group=None, *, nofollow=False):
         lines.popleft()
     result = []
     stamp = info.st_mtime
+    filename = str(path.absolute())
     for line in lines:
         text = line.decode(errors="replace").rstrip()
         if text.startswith("Start-Date:"):
             stamp = parse_line(text[11:].strip(), info.st_mtime, "APT").timestamp
-        result.append(parse_line(text, stamp, source or path.name, group))
+        result.append(parse_line(text, stamp, source or path.name, group,
+                                 path=filename, kind="gzip" if is_gzip else "text"))
     return result[::-1], limited
 
 
 def local_sources():
-    yield Path("/var/log/dpkg.log"), "dpkg", SYSTEM[4]
-    yield Path("/var/log/apt/history.log"), "APT", SYSTEM[4]
+    yield Path("/var/log/dpkg.log"), "dpkg", "Paketverwaltung"
+    yield Path("/var/log/apt/history.log"), "APT", "Paketverwaltung"
     for base in (Path.home()/".config/google-chrome", Path.home()/".config/chromium"):
         yield base/"chrome_debug.log", "chrome", APPS[1]
     try:
@@ -324,9 +399,9 @@ def export_csv(path, events):
                                          dir=path.parent, delete=False) as out:
             temp = Path(out.name)
             writer = csv.writer(out, delimiter=";")
-            writer.writerow(("Stufe", "Datum und Uhrzeit", "Quelle", "Meldung", "Protokoll", "Prozess-ID", "Computer"))
+            writer.writerow(("Stufe", "Datum und Uhrzeit", "Quelle", "Meldung", "Protokoll", "Prozess-ID", "Computer", "Protokolldatei"))
             for r in events:
-                writer.writerow(map(csv_cell, (LEVELS[r.level], r.date, r.source, r.message, r.group, r.pid, r.host)))
+                writer.writerow(map(csv_cell, (LEVELS[r.level], r.date, r.source, r.message, r.group, r.pid, r.host, r.path)))
         temp.replace(path)
     finally:
         if temp:
