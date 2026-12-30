@@ -57,6 +57,29 @@ class WindowTests(unittest.TestCase):
                 journal = logs.Event(1, 0, "kernel", "", "Kernel", "{}", kind="journal")
                 self.assertEqual(terminal_command(journal)[-4:],
                                  ["/usr/bin/journalctl", "--follow", "--no-pager", "--identifier=kernel"])
+            if logs.FLATPAK:
+                from gi.repository import Gtk
+                from flatpak_live import LiveWindow
+                import shlex
+                window.open_terminal()
+                spin()
+                live = next(w for w in Gtk.Window.list_toplevels() if isinstance(w, LiveWindow))
+                self.assertIn("vlc[2]", live.last)
+                self.assertEqual(shlex.split(live.command), ["/usr/bin/tail", "-f", "--", str(file)])
+                live.copy_command()
+                live.pause.set_active(True)
+                previous = file.read_text()
+                file.write_text(previous + "new line\n")
+                live.tick()
+                spin()
+                self.assertNotIn("new line", live.last)
+                live.pause.set_active(False)
+                spin()
+                self.assertTrue(live.last.endswith("new line"))
+                live.close()
+                spin()
+                self.assertFalse(live.timer)
+                file.write_text(previous)
             window.context_menu.popdown()
             window.sort(1)
             self.assertEqual(window.current.source, "firefox")

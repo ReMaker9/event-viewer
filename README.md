@@ -8,14 +8,31 @@ Die Aufnahme zeigt die Anwendung mit künstlichen Beispieldaten. Im normalen Bet
 
 ## Installation
 
-Das [DEB-Paket der aktuellen Version](https://github.com/ReMaker9/event-viewer/releases/latest) herunterladen und in der Paketverwaltung öffnen. Alternativ im Download-Ordner ausführen.
+Lade das gewünschte Paket aus den [GitHub-Releases](https://github.com/ReMaker9/event-viewer/releases/latest) herunter. Beide Varianten können gleichzeitig installiert sein. Sie haben getrennte Menüeinträge und MCP-Einstellungen. Starte die Anwendung mit deinem normalen Benutzerkonto.
+
+### Flatpak für x86_64
+
+Öffne die Datei in der Anwendungsverwaltung oder führe im Download-Ordner diese Befehle aus.
 
 ```sh
-sudo apt install ./event-viewer_1.2.0-1_all.deb
+flatpak install --user --bundle ./event-viewer_1.3.0_x86_64.flatpak
+flatpak run io.github.ReMaker9.EventViewer
+```
+
+Der Menüeintrag heißt **Ereignisanzeige (Flatpak)**. Das Paket benötigt die GNOME-Laufzeit 51 und verweist dafür auf Flathub. Die Anwendung selbst wird als [einzelne Flatpak-Datei](https://docs.flatpak.org/en/latest/single-file-bundles.html) auf GitHub verteilt. Für ein Update lade die neue Datei von dort herunter. Mit `flatpak uninstall --user io.github.ReMaker9.EventViewer` entfernst du die Anwendung.
+
+Das Flatpak liest das Journal über [libsystemd](https://www.freedesktop.org/software/systemd/man/latest/sd_journal_open.html). Die [Dateifreigaben](https://docs.flatpak.org/en/latest/sandbox-permissions.html) sind auf die Journalverzeichnisse `/var/log/journal` und `/run/log/journal` sowie die unten genannten automatischen Protokollquellen beschränkt und nur lesbar. Für weitere Dateien und den CSV-Export nutzt du den Dateidialog. Dabei kann in den Details ein Portalpfad unter `/run/user/…/doc/` erscheinen. Das Paket fordert weder Netzwerkzugriff noch eine Berechtigung zum Start beliebiger Host-Befehle an.
+
+### DEB für Linux Mint
+
+Öffne das DEB-Paket in der Paketverwaltung oder führe im Download-Ordner diese Befehle aus.
+
+```sh
+sudo apt install ./event-viewer_1.3.0-1_all.deb
 event-viewer
 ```
 
-Der Menüeintrag heißt **Ereignisanzeige**. Starte die Anwendung ohne sudo. Zum Entfernen genügt `sudo apt remove event-viewer`.
+Der Menüeintrag heißt **Ereignisanzeige**. Zum Entfernen genügt `sudo apt remove event-viewer`.
 
 ## Bedienung
 
@@ -43,11 +60,12 @@ Unter den Details steht der vollständige Pfad der **Protokolldatei**. Bei einem
 
 Ein Rechtsklick in der Liste wählt die betreffende Zeile aus.
 
-- **CLI Tail -f** öffnet im Terminal bei Textdateien `tail -f`. Für das lokale systemd-Journal verfolgt `journalctl -f` die gewählte Quelle auch dann, wenn der angeklickte Eintrag schon archiviert ist. Bei einer manuell geöffneten Journaldatei folgt die Ansicht dieser Datei. In der Terminalansicht gelten die Such- und Zeitfilter der Oberfläche nicht. Mit Strg+C beendest du die Live-Ausgabe. Für komprimierte gzip-Archive ist die Aktion deaktiviert.
+- **Live-Ausgabe** im Flatpak zeigt die letzten 200 Einträge der Datei oder der gewählten Journalquelle in einem eigenen Fenster. Bei lokalen Journalquellen durchsucht sie die letzten 24 Stunden. Sie aktualisiert die Anzeige alle zwei Sekunden, unabhängig von den Filtern im Hauptfenster. Mit **Pause** und **Fortsetzen** steuerst du die Aktualisierung. **Befehl kopieren** übernimmt den passenden Befehl für dein Terminal.
+- **CLI Tail -f** im DEB öffnet im Terminal bei Textdateien `tail -f`. Für das lokale systemd-Journal verfolgt `journalctl -f` die gewählte Quelle auch dann, wenn der angeklickte Eintrag schon archiviert ist. Bei einer manuell geöffneten Journaldatei folgt die Ansicht dieser Datei. In der Terminalansicht gelten die Such- und Zeitfilter der Oberfläche nicht. Mit Strg+C beendest du die Live-Ausgabe. Für komprimierte gzip-Archive ist die Aktion deaktiviert.
 - **Im Dateimanager öffnen** öffnet den Ordner im Standard-Dateimanager. Wenn die Desktop-Umgebung es unterstützt, wird die Datei markiert.
 - **Pfad kopieren** legt nur den vollständigen Dateipfad in die Zwischenablage.
 
-Das Journal kann gleichzeitig Einträge in mehreren Dateien speichern. Die Anwendung gleicht die Kennung jedes Ereignisses mit den Einträgen in den einzelnen Journaldateien ab. Fehlt ein eindeutiger Treffer, zeigt sie dies an und sperrt die Pfadaktionen. Nach einer Rotation oder Verschiebung der Dateien aktualisiert F5 die Zuordnung.
+Das Journal kann gleichzeitig Einträge in mehreren Dateien speichern. Das Flatpak liest jede Datei einzeln und kennt so den Pfad. Die DEB-Version gleicht die Kennung jedes Ereignisses mit den Einträgen in den einzelnen Journaldateien ab. Fehlt ein eindeutiger Treffer, zeigt sie dies an und sperrt die Pfadaktionen. Nach einer Rotation oder Verschiebung der Dateien aktualisiert F5 die Zuordnung.
 
 ## Einordnung der Meldungen
 
@@ -58,7 +76,7 @@ Die Kernel-Hinweise `x86/cpu: SGX disabled or unsupported by BIOS.` und `x86/cpu
 
 ## Quellen und Grenzen
 
-**System.** Die Anwendung liest das über `journalctl` erreichbare Journal. Die Zuordnung zu Kernel, Diensten, Anmeldung, Passwortabfrage, Netzwerk und Paketverwaltung erfolgt anhand von Prozess, systemd-Unit, Transport und Syslog-Facility. Ergänzend liest sie `/var/log/dpkg.log` und `/var/log/apt/history.log`. Bei leerem Journal wird auch `/var/log/syslog` versucht. Dieselbe Aktion kann in mehreren Quellen vorkommen.
+**System.** Die Anwendung liest das zugängliche Journal mit `journalctl` im DEB und mit `libsystemd` im Flatpak. Die Zuordnung zu Kernel, Diensten, Anmeldung, Passwortabfrage, Netzwerk und Paketverwaltung erfolgt anhand von Prozess, systemd-Unit, Transport und Syslog-Facility. Ergänzend liest sie `/var/log/dpkg.log` und `/var/log/apt/history.log`. Bei leerem Journal wird auch `/var/log/syslog` versucht. Dieselbe Aktion kann in mehreren Quellen vorkommen.
 
 **Anwendungen.** Firefox, Google Chrome einschließlich Chromium, Thunderbird, LibreOffice, VLC und Timeshift werden anhand ihrer Journal-Kennungen erkannt. Hinzu kommen vorhandene `chrome_debug.log` unter `~/.config/google-chrome/` und `~/.config/chromium/` sowie die zwölf jüngsten nach Dateinamen sortierten Timeshift-Protokolle unter `/var/log/timeshift/`. Manche Apps schreiben nur bei aktivierter Protokollierung oder nur in eigene Dateien. Ein leerer Bereich bedeutet, dass keine passenden Einträge lesbar sind. Die Anwendung schaltet keine Protokollierung ein und verändert keine Zugriffsrechte.
 
@@ -72,9 +90,9 @@ Die Kernel-Hinweise `x86/cpu: SGX disabled or unsupported by BIOS.` und `x86/cpu
 
 ![MCP-Einstellungen mit beiden Schaltern in der Ausgangsstellung](mcp.png)
 
-Ein [MCP-Client](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) startet den Server als eigenen Prozess mit dem Befehl `/usr/bin/event-viewer --mcp`. Er kommuniziert über die Standardein- und -ausgabe. Die Anwendung öffnet keinen Netzwerkport. Sie registriert sich bei keinem Client und legt keinen Hintergrunddienst an. Ohne GTK-Fenster funktioniert der Server ebenfalls. Ein Client kann den Werkzeugkatalog bereits bei ausgeschalteter Freigabe lesen. Die Abfragen selbst bleiben gesperrt.
+Ein [MCP-Client](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) startet den Server als eigenen Prozess mit `/usr/bin/event-viewer --mcp` (DEB) oder `flatpak run io.github.ReMaker9.EventViewer --mcp` (Flatpak). Er kommuniziert über die Standardein- und -ausgabe. Die Anwendung öffnet keinen Netzwerkport. Sie registriert sich bei keinem Client und legt keinen Hintergrunddienst an. Ohne GTK-Fenster funktioniert der Server ebenfalls. Ein Client kann den Werkzeugkatalog bereits bei ausgeschalteter Freigabe lesen. Die Abfragen selbst bleiben gesperrt.
 
-Wer den Server ausdrücklich in Codex verwenden möchte, kann diesen Abschnitt in die [Codex-Konfiguration](https://developers.openai.com/codex/mcp/) aufnehmen. Die Einstellung `prompt` fordert eine Bestätigung für Werkzeugaufrufe an.
+Wer die DEB-Version ausdrücklich in Codex verwenden möchte, kann diesen Abschnitt in die [Codex-Konfiguration](https://developers.openai.com/codex/mcp/) aufnehmen. Die Einstellung `prompt` fordert eine Bestätigung für Werkzeugaufrufe an.
 
 ```toml
 [mcp_servers.event-viewer]
@@ -121,7 +139,14 @@ cd event-viewer
 ./build-deb
 ```
 
-Das DEB liegt in `dist/`. Für den optionalen Oberflächentest werden Xvfb, xauth und dbus-run-session benötigt.
+Das DEB liegt in `dist/`. Zum Bau des Flatpaks genügt die GNOME-Laufzeit. Das Skript verwendet die Flatpak-Bauwerkzeuge direkt und schreibt das Paket für die lokale Architektur ebenfalls nach `dist/`.
+
+```sh
+flatpak install flathub org.gnome.Platform//51
+./build-flatpak
+```
+
+Für den optionalen Oberflächentest werden Xvfb, xauth und dbus-run-session benötigt.
 
 ```sh
 EVENT_VIEWER_TEST_GUI=1 xvfb-run -a dbus-run-session -- /usr/bin/python3 -m unittest -v test_gui

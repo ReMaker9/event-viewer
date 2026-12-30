@@ -4,6 +4,8 @@ Der Quellcode, die Tests, die Dokumentation, die Paketdateien und das eigene App
 
 Im DEB befindet sich der MIT-Text in `/usr/share/doc/event-viewer/copyright`. Das Paket enthält keine fremden Symbolthemen, Schriftdateien, Bibliotheken oder Systemprogramme.
 
+Im Flatpak liegt die MIT-Lizenz in `/app/share/doc/event-viewer/LICENSE`. Die separat installierte [GNOME-Laufzeit](https://gitlab.gnome.org/GNOME/gnome-build-meta) liefert Python, die GTK-Komponenten, die Symbole des Laufzeitsystems und [libsystemd](https://github.com/systemd/systemd) zum Lesen des Journals (LGPL-2.1-or-later). Die Flatpak-Datei enthält nur die Anwendung mit ihren Metadaten, ihrem eigenen Symbol und der Dokumentation.
+
 ## Anzeige auf dem Desktop
 
 Event Viewer lädt die Symbole auf dem Rechner aus dem installierten GTK-Symbolthema. Die Bildschirmaufnahmen `ereignisanzeige.png`, `kontextmenue.png` und `mcp.png` im Repository zeigen die Anwendung mit Beispieldaten. Die folgenden Bildbestandteile sind von der Projektlizenz ausgenommen. GTK hat die Symbole für die Anzeige skaliert und symbolische Grafiken teilweise eingefärbt.
@@ -16,7 +18,7 @@ Event Viewer lädt die Symbole auf dem Rechner aus dem installierten GTK-Symbolt
 
 Die Namen und Zeichen der Programme und Distributionen dienen der Zuordnung der Protokollquellen. Das Projekt ist unabhängig. Es werden keine Markenrechte eingeräumt.
 
-Die Menüaktionen starten lokal installierte Programme. Dazu gehören `tail` aus GNU Coreutils (GPL-3.0-or-later), `journalctl` und das bevorzugte Terminal sowie der Standard-Dateimanager. Das DEB enthält keine Kopien dieser Programme.
+Die Menüaktionen der DEB-Version starten lokal installierte Programme. Dazu gehören `tail` aus GNU Coreutils (GPL-3.0-or-later), `journalctl` und das bevorzugte Terminal sowie der Standard-Dateimanager. Das DEB enthält keine Kopien dieser Programme.
 
 ## MCP
 

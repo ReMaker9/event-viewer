@@ -18,6 +18,8 @@ import tempfile
 import time
 import zlib
 
+FLATPAK_ID = "io.github.ReMaker9.EventViewer"
+FLATPAK = os.environ.get("FLATPAK_ID") == FLATPAK_ID and Path("/.flatpak-info").is_file()
 HOST = socket.gethostname()
 MAX_EVENTS = 25000
 MAX_FILE = 8 * 1024 * 1024
@@ -174,6 +176,10 @@ def journal_paths(events):
 
 
 def journal(since, path=None, cursor=None, until=None):
+    if FLATPAK:
+        from flatpak_journal import journal as read_journal
+        return read_journal(since, path, cursor, until)
+
     args = ["/usr/bin/journalctl", "--no-pager", "--quiet", "--output=json"]
     if not cursor:
         args.extend(("--reverse", "--lines=" + str(MAX_EVENTS + 1)))

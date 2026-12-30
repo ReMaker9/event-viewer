@@ -12,7 +12,7 @@ import time
 
 import logs
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MAX_REQUEST = 64 * 1024
 GROUPS = (logs.ALL, logs.SYS, *logs.SYSTEM, logs.APP, *logs.APPS)

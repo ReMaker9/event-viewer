@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+set -eu
+cd "$(dirname "$0")"
+umask 022
+app=io.github.ReMaker9.EventViewer
+runtime=51
+arch=$(flatpak --default-arch)
+version=$(./event-viewer --version | awk '{ print $3 }')
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+build="$tmp/build"
+base="$build/files/lib/event-viewer"
+share="$build/files/share"
+doc="$share/doc/event-viewer"
+
+# Pure Python. Staging needs only the target runtime, no compiler or SDK.
+flatpak build-init "$build" "$app" org.gnome.Platform org.gnome.Platform "$runtime"
+mkdir -p "$base/packaging" "$build/files/bin" "$doc" "$share/applications" dist
+install -m755 event-viewer "$base"
+install -m644 application.py widgets.py logs.py mcp_server.py flatpak_journal.py flatpak_live.py style.css "$base"
+ln -s ../lib/event-viewer/event-viewer "$build/files/bin/event-viewer"
+install -Dm644 packaging/event-viewer.svg "$share/icons/hicolor/scalable/apps/$app.svg"
+ln -s "../../../share/icons/hicolor/scalable/apps/$app.svg" "$base/packaging/event-viewer.svg"
+sed -e '/^Name/s/$/ (Flatpak)/' -e "s/^Icon=.*/Icon=$app/" -e '/^StartupWMClass=/d' \
+    packaging/event-viewer.desktop > "$share/applications/$app.desktop"
+install -Dm644 "packaging/$app.metainfo.xml" "$share/metainfo/$app.metainfo.xml"
+install -m644 LICENSE THIRD_PARTY.md "$doc"
+sed '/^!\[/d' README.md > "$doc/README.md"
+flatpak build-finish --command=event-viewer --sdk="org.gnome.Sdk/$arch/$runtime" \
+    --share=ipc --socket=fallback-x11 --socket=wayland --device=dri \
+    --filesystem=/var/log/journal:ro --filesystem=/run/log/journal:ro \
+    --filesystem=/var/log/dpkg.log:ro --filesystem=/var/log/apt/history.log:ro \
+    --filesystem=/var/log/syslog:ro --filesystem=/var/log/timeshift:ro \
+    '--filesystem=~/.config/google-chrome/chrome_debug.log:ro' \
+    '--filesystem=~/.config/chromium/chrome_debug.log:ro' "$build"
+flatpak build-export "$tmp/repo" "$build" stable
+bundle="dist/event-viewer_${version}_${arch}.flatpak"
+flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+    "$tmp/repo" "$bundle" "$app" stable
+printf '%s\n' "$bundle"

@@ -19,6 +19,7 @@ from widgets import (EventTable, Histogram, NAMES, badge, box, button, css, icon
                      label)
 
 BASE = Path(__file__).resolve().parent
+TITLE = "Ereignisanzeige (Flatpak)" if logs.FLATPAK else "Ereignisanzeige"
 RANGES = ("Letzte Stunde", "Letzte 24 Stunden", "Letzte 7 Tage", "Letzte 30 Tage", "Gesamter Zeitraum")
 SECONDS = (3600, 86400, 604800, 2592000, 0)
 LEVEL_MENU = ("Alle Stufen", "Fehler", "Warnungen", "Informationen")
@@ -28,7 +29,7 @@ APP_ICONS = ("firefox", "google-chrome", "thunderbird", "libreoffice-startcenter
 COLUMNS = ("Stufe", "Datum und Uhrzeit", "Quelle", "Meldung")
 
 
-def terminal_command(event):
+def follow_command(event):
     """Keep arguments separate, including file names containing shell characters."""
     if event.kind == "journal":
         cmd = ["/usr/bin/journalctl", "--follow", "--no-pager", "--identifier=" + event.source]
@@ -40,6 +41,11 @@ def terminal_command(event):
         cmd = ["/usr/bin/tail", "-f", "--", event.path]
     else:
         raise ValueError("Komprimierte Protokolle lassen sich nicht live verfolgen.")
+    return cmd
+
+
+def terminal_command(event):
+    cmd = follow_command(event)
     candidates = []
     if "cinnamon" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower():
         schema = "org.cinnamon.desktop.default-applications.terminal"
@@ -88,7 +94,7 @@ def picker(items, symbol, setter):
 
 class Window(Gtk.ApplicationWindow):
     def __init__(self, app, path=None, reader=None):
-        super().__init__(application=app, title="Ereignisanzeige", default_width=1320, default_height=864)
+        super().__init__(application=app, title=TITLE, default_width=1320, default_height=864)
         self.reader = reader or logs.Reader()
         self.events = []
         self.group = logs.ALL
@@ -102,7 +108,7 @@ class Window(Gtk.ApplicationWindow):
         self.request = 0
         self.current = None
         self.nav = {}
-        self.set_icon_name("event-viewer")
+        self.set_icon_name(logs.FLATPAK_ID if logs.FLATPAK else "event-viewer")
         self.set_titlebar(self.titlebar())
         root = box(True)
         body = box()
@@ -135,7 +141,7 @@ class Window(Gtk.ApplicationWindow):
         logo = Gtk.Image.new_from_file(str(BASE/"packaging/event-viewer.svg"))
         logo.set_pixel_size(26)
         bar.pack_start(logo)
-        bar.pack_start(label("Ereignisanzeige", "brand"))
+        bar.pack_start(label(TITLE, "brand"))
         self.mcp_menu = Gtk.MenuButton(valign=Gtk.Align.CENTER, tooltip_text="MCP-Einstellungen")
         pop = Gtk.Popover()
         content = box(True, spacing=12, style="mcp-panel")
@@ -158,7 +164,8 @@ class Window(Gtk.ApplicationWindow):
             content.append(row)
         content.append(Gtk.Separator())
         content.append(label("Startbefehl für den Client · stdio", "small"))
-        command = label("/usr/bin/event-viewer --mcp", "mcp-command")
+        client = f"flatpak run {logs.FLATPAK_ID}" if logs.FLATPAK else "/usr/bin/event-viewer"
+        command = label(client + " --mcp", "mcp-command")
         command.set_selectable(True)
         content.append(command)
         note = label("Der Client startet den Server bei Bedarf. Der Schalter gilt für alle "
@@ -208,7 +215,7 @@ class Window(Gtk.ApplicationWindow):
         host.set_max_width_chars(19)
         host.set_tooltip_text(logs.HOST)
         desc.append(host)
-        os_name = GLib.get_os_info("NAME") or "Linux"
+        os_name = "Flatpak" if logs.FLATPAK else GLib.get_os_info("NAME") or "Linux"
         desc.append(label(os_name + " · Lokal", "small", ellipsis=True))
         pc.append(desc)
         side.append(pc)
@@ -300,7 +307,8 @@ class Window(Gtk.ApplicationWindow):
         menu = Gtk.Popover(has_arrow=False)
         menu.set_parent(self.table)
         content = box(True, spacing=2, style="event-menu")
-        self.tail_btn = button("CLI Tail -f", self.open_terminal, "utilities-terminal-symbolic", "option")
+        action = "Live-Ausgabe" if logs.FLATPAK else "CLI Tail -f"
+        self.tail_btn = button(action, self.open_terminal, "utilities-terminal-symbolic", "option")
         self.folder_btn = button("Im Dateimanager öffnen", self.open_folder, "folder-open-symbolic", "option")
         self.path_btn = button("Pfad kopieren", self.copy_path, "edit-copy-symbolic", "option")
         for btn in (self.tail_btn, self.folder_btn, self.path_btn):
@@ -321,7 +329,7 @@ class Window(Gtk.ApplicationWindow):
         elif event.kind == "journal":
             hint = "Neue Einträge dieser Quelle im lokalen Journal verfolgen."
         else:
-            hint = "Neue Einträge der gewählten Datei im Terminal verfolgen."
+            hint = "Neue Einträge der gewählten Datei verfolgen."
         self.tail_btn.set_tooltip_text(hint)
         self.folder_btn.set_sensitive(bool(event.path))
         self.path_btn.set_sensitive(bool(event.path))
@@ -338,11 +346,15 @@ class Window(Gtk.ApplicationWindow):
     def open_terminal(self):
         self.context_menu.popdown()
         try:
+            if logs.FLATPAK:
+                from flatpak_live import LiveWindow
+                LiveWindow(self, self.context_event, follow_command(self.context_event)).present()
+                return
             args = terminal_command(self.context_event)
             process = Gio.Subprocess.new(args, Gio.SubprocessFlags.NONE)
             process.wait_check_async(None, self.terminal_done)
         except (OSError, ValueError, GLib.Error) as exc:
-            self.error(f"Terminal konnte nicht geöffnet werden. {exc}")
+            self.error(f"Live-Ausgabe konnte nicht geöffnet werden. {exc}")
 
     def terminal_done(self, process, result):
         try:
@@ -680,7 +692,7 @@ class Window(Gtk.ApplicationWindow):
 
 class Application(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id="io.github.remaker9.EventViewer",
+        super().__init__(application_id=logs.FLATPAK_ID if logs.FLATPAK else "io.github.remaker9.EventViewer",
                          flags=Gio.ApplicationFlags.HANDLES_OPEN)
 
     def do_startup(self):
